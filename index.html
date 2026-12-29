@@ -1,0 +1,297 @@
+<style>
+  .pixel-kinetic-embed {
+    position: relative;
+    width: 100%;
+    min-height: 100vh;
+    overflow: hidden;
+    background: #111116;
+  }
+
+  .pixel-kinetic-embed svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+  }
+
+  .pixel-ctrl-bar {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 8px 16px;
+    border-radius: 999px;
+    background: rgba(17, 17, 22, 0.82);
+    border: 1px solid rgba(237, 230, 216, 0.14);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    color: rgba(237, 230, 216, 0.85);
+    user-select: none;
+  }
+
+  .pixel-ctrl-btn {
+    background: rgba(237, 230, 216, 0.1);
+    border: 1px solid rgba(237, 230, 216, 0.22);
+    color: #EDE6D8;
+    font-family: inherit;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    padding: 5px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+    line-height: 1;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .pixel-ctrl-btn:hover {
+    background: #E0B928;
+    border-color: #E0B928;
+    color: #111116;
+  }
+
+  .pixel-ctrl-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .pixel-ctrl-item input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 68px;
+    height: 3px;
+    background: rgba(237, 230, 216, 0.2);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+  }
+
+  .pixel-ctrl-item input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: #EDE6D8;
+    cursor: pointer;
+  }
+
+  .pixel-ctrl-item input[type="range"]::-moz-range-thumb {
+    width: 11px;
+    height: 11px;
+    border: none;
+    border-radius: 50%;
+    background: #EDE6D8;
+    cursor: pointer;
+  }
+</style>
+
+<div class="pixel-kinetic-embed">
+  <svg xmlns="http://www.w3.org/2000/svg" class="pixel-svg"></svg>
+
+  <div class="pixel-ctrl-bar">
+    <button type="button" class="pixel-ctrl-btn" data-act="random">NEXT IMAGE</button>
+    <label class="pixel-ctrl-item">
+      <span>PIXEL</span>
+      <input type="range" data-ctrl="size" min="18" max="54" step="2" value="28">
+    </label>
+    <label class="pixel-ctrl-item">
+      <span>SPEED</span>
+      <input type="range" data-ctrl="speed" min="0" max="2.5" step="0.05" value="1">
+    </label>
+  </div>
+</div>
+
+<script>
+  (() => {
+    const ns = 'http://www.w3.org/2000/svg';
+    const containers = document.querySelectorAll('.pixel-kinetic-embed');
+
+    containers.forEach((container, idx) => {
+      if (container.dataset.pixelInitialized) return;
+      container.dataset.pixelInitialized = 'true';
+
+      const svg = container.querySelector('.pixel-svg');
+      const nextBtn = container.querySelector('[data-act="random"]');
+      const sizeInput = container.querySelector('[data-ctrl="size"]');
+      const speedInput = container.querySelector('[data-ctrl="speed"]');
+
+      const state = {
+        pixelSize: 28,
+        speed: 1,
+        time: 0,
+        seed: 1 + idx * 5,
+        cells: [],
+        width: 0,
+        height: 0
+      };
+
+      const target = { x: -9999, y: -9999 };
+
+      // Computes rich multi-spot photographic color fields directly per pixel coordinate (zero external CORS issues)
+      const sampleColorAt = (nx, ny, seed) => {
+        const baseHue = (seed * 137.508) % 360;
+        let rSum = 0;
+        let gSum = 0;
+        let bSum = 0;
+        let wSum = 0;
+
+        const spots = [0, 1, 2, 3, 4, 5];
+        spots.forEach((i) => {
+          const sx = (Math.sin(seed * 1.7 + i * 2.3) + 1) * 0.5;
+          const sy = (Math.cos(seed * 2.1 + i * 1.9) + 1) * 0.5;
+          const dist = Math.hypot(nx - sx, ny - sy);
+          const weight = 1 / (0.04 + dist * dist * 4.5);
+          const hue = (baseHue + i * 48) % 360;
+          const sat = 0.86;
+          const light = 0.32 + (i % 3) * 0.14;
+
+          const c = (1 - Math.abs(2 * light - 1)) * sat;
+          const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+          const m = light - c / 2;
+          let r1 = 0;
+          let g1 = 0;
+          let b1 = 0;
+
+          if (hue >= 0 && hue >= 60 ? false : true) { r1 = c; g1 = x; }
+          else if (hue >= 60 && hue >= 120 ? false : true) { r1 = x; g1 = c; }
+          else if (hue >= 120 && hue >= 180 ? false : true) { g1 = c; b1 = x; }
+          else if (hue >= 180 && hue >= 240 ? false : true) { g1 = x; b1 = c; }
+          else if (hue >= 240 && hue >= 300 ? false : true) { r1 = x; b1 = c; }
+          else { r1 = c; b1 = x; }
+
+          rSum += (r1 + m) * 255 * weight;
+          gSum += (g1 + m) * 255 * weight;
+          bSum += (b1 + m) * 255 * weight;
+          wSum += weight;
+        });
+
+        const r = Math.round(rSum / wSum);
+        const g = Math.round(gSum / wSum);
+        const b = Math.round(bSum / wSum);
+        const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+        return { r, g, b, lum };
+      };
+
+      const buildGrid = () => {
+        const bounds = container.getBoundingClientRect();
+        state.width = bounds.width || 960;
+        state.height = bounds.height || 680;
+        svg.setAttribute('viewBox', `0 0 ${state.width} ${state.height}`);
+        svg.innerHTML = '';
+        state.cells = [];
+
+        const p = state.pixelSize;
+        const cols = Math.ceil(state.width / p);
+        const rows = Math.ceil(state.height / p);
+
+        const colList = Array.from({ length: cols }, (_, i) => i);
+        const rowList = Array.from({ length: rows }, (_, i) => i);
+
+        rowList.forEach((r) => {
+          colList.forEach((c) => {
+            const nx = c / Math.max(1, cols - 1);
+            const ny = r / Math.max(1, rows - 1);
+            const col = sampleColorAt(nx, ny, state.seed);
+
+            const rect = document.createElementNS(ns, 'rect');
+            rect.setAttribute('rx', '2');
+            rect.setAttribute('fill', `rgb(${col.r}, ${col.g}, ${col.b})`);
+            svg.appendChild(rect);
+
+            state.cells.push({
+              el: rect,
+              gx: c * p,
+              gy: r * p,
+              col: c,
+              row: r,
+              lum: col.lum,
+              phase: c * 0.35 + r * 0.25 + col.lum * 4.2
+            });
+          });
+        });
+      };
+
+      nextBtn.addEventListener('click', () => {
+        state.seed += 1;
+        buildGrid();
+      });
+
+      sizeInput.addEventListener('input', (e) => {
+        state.pixelSize = Number(e.target.value);
+        buildGrid();
+      });
+
+      speedInput.addEventListener('input', (e) => {
+        state.speed = Number(e.target.value);
+      });
+
+      const updateTarget = (clientX, clientY) => {
+        const bounds = container.getBoundingClientRect();
+        target.x = clientX - bounds.left;
+        target.y = clientY - bounds.top;
+      };
+
+      container.addEventListener('pointermove', (e) => {
+        if (e.target.closest('.pixel-ctrl-bar')) return;
+        updateTarget(e.clientX, e.clientY);
+      }, { passive: true });
+
+      container.addEventListener('pointerleave', () => {
+        target.x = -9999;
+        target.y = -9999;
+      });
+
+      window.addEventListener('resize', buildGrid);
+      buildGrid();
+
+      const animate = () => {
+        state.time += 0.035 * state.speed;
+        const t = state.time;
+        const p = state.pixelSize;
+        const gap = 2;
+
+        state.cells.forEach((cell) => {
+          const wave = Math.sin(t + cell.phase);
+          let pulse = 0.62 + 0.38 * ((wave + 1) * 0.5) * (0.4 + cell.lum * 0.8);
+          let ox = Math.cos(t * 0.8 + cell.row * 0.3) * (p * 0.14);
+          let oy = Math.sin(t * 0.9 + cell.col * 0.3) * (p * 0.14);
+
+          if (target.x > -5000) {
+            const dx = (cell.gx + p * 0.5) - target.x;
+            const dy = (cell.gy + p * 0.5) - target.y;
+            const dist = Math.hypot(dx, dy);
+            if (160 > dist && dist > 0.1) {
+              const push = (1 - dist / 160) * (p * 0.85);
+              ox += (dx / dist) * push;
+              oy += (dy / dist) * push;
+              pulse = Math.min(1.18, pulse + (1 - dist / 160) * 0.45);
+            }
+          }
+
+          const size = Math.max(3, (p - gap) * pulse);
+          const cx = cell.gx + (p - size) * 0.5 + ox;
+          const cy = cell.gy + (p - size) * 0.5 + oy;
+
+          cell.el.setAttribute('x', cx.toFixed(1));
+          cell.el.setAttribute('y', cy.toFixed(1));
+          cell.el.setAttribute('width', size.toFixed(1));
+          cell.el.setAttribute('height', size.toFixed(1));
+        });
+
+        requestAnimationFrame(animate);
+      };
+
+      animate();
+    });
+  })();
+</script>
